@@ -153,6 +153,17 @@ func chConfig() config.ClickHouse {
 	return cfg
 }
 
+// chTLSConfig is chConfig over the test bed's TLS port, verified against the
+// CA `make testenv_up` issued the server's certificate from.
+func chTLSConfig(t *testing.T) config.ClickHouse {
+	t.Helper()
+	cfg := chConfig()
+	cfg.Address = envOr("CLICKHOUSE_TLS_ADDRESS", "localhost:9440")
+	cfg.Secure = true
+	cfg.CAFile = envOr("CLICKHOUSE_TLS_CA_FILE", repoPath(t, ".testenv/tls/ca.crt"))
+	return cfg
+}
+
 // ingest tails everything currently in the profile keyspace and writes it,
 // returning the cursor so a caller can test resumption.
 func ingest(t *testing.T, cursor []byte, prefixes []string) ([]byte, sink.Counts, int) {
@@ -166,10 +177,17 @@ func ingest(t *testing.T, cursor []byte, prefixes []string) ([]byte, sink.Counts
 // test bed is not actually running at.
 func ingestAs(t *testing.T, cursor []byte, prefixes []string, override *fdbconfig.Profiling) ([]byte, sink.Counts, int) {
 	t.Helper()
+	return ingestVia(t, chConfig(), cursor, prefixes, override)
+}
+
+// ingestVia is ingestAs writing through the given ClickHouse connection
+// settings rather than the test bed's plaintext default.
+func ingestVia(t *testing.T, ch config.ClickHouse, cursor []byte, prefixes []string, override *fdbconfig.Profiling) ([]byte, sink.Counts, int) {
+	t.Helper()
 	ctx := context.Background()
 
 	cfg := config.Default()
-	cfg.ClickHouse = chConfig()
+	cfg.ClickHouse = ch
 
 	w, err := sink.New(ctx, cfg.ClickHouse, cfg.Ingest, prefix.New(prefixes), testCluster())
 	if err != nil {
@@ -235,12 +253,19 @@ func ingestUntil(t *testing.T, prefixes []string, budget time.Duration, check fu
 // ingestUntilAs is ingestUntil with the same override as ingestAs.
 func ingestUntilAs(t *testing.T, prefixes []string, override *fdbconfig.Profiling, budget time.Duration, check func() error) {
 	t.Helper()
+	ingestUntilVia(t, chConfig(), prefixes, override, budget, check)
+}
+
+// ingestUntilVia is ingestUntilAs writing through the given ClickHouse
+// connection settings, as ingestVia does.
+func ingestUntilVia(t *testing.T, ch config.ClickHouse, prefixes []string, override *fdbconfig.Profiling, budget time.Duration, check func() error) {
+	t.Helper()
 
 	deadline := time.Now().Add(budget)
 	var cursor []byte
 	var last error
 	for attempt := 1; ; attempt++ {
-		cursor, _, _ = ingestAs(t, cursor, prefixes, override)
+		cursor, _, _ = ingestVia(t, ch, cursor, prefixes, override)
 		if last = check(); last == nil {
 			return
 		}

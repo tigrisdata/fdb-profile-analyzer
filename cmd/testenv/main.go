@@ -24,6 +24,7 @@ type command struct {
 
 func main() {
 	commands := []command{
+		{"certs", "issue the TLS certificate ClickHouse's TLS port serves, unless one exists", runCerts},
 		{"wait", "wait for FoundationDB, ClickHouse and Grafana to become usable", runWait},
 		{"verify", "check every service is usable, including Grafana -> ClickHouse", runVerify},
 		{"stats", "report what is in the FoundationDB profile keyspace", runStats},
@@ -66,6 +67,8 @@ type endpoints struct {
 	chDatabase   string
 	chUser       string
 	chPassword   string
+	chTLSAddress string
+	chTLSCA      string
 	grafanaURL   string
 	grafanaUser  string
 	grafanaPass  string
@@ -78,6 +81,11 @@ func (e *endpoints) bind(fs *flag.FlagSet) {
 	fs.StringVar(&e.chDatabase, "clickhouse-db", envOr("CLICKHOUSE_DB", "fdb_profiles"), "ClickHouse database")
 	fs.StringVar(&e.chUser, "clickhouse-user", envOr("CLICKHOUSE_USER", "fdb"), "ClickHouse user")
 	fs.StringVar(&e.chPassword, "clickhouse-password", envOr("CLICKHOUSE_PASSWORD", "fdb"), "ClickHouse password")
+	// Not the daemon's CLICKHOUSE_SECURE / CLICKHOUSE_CA_FILE: the test bed
+	// serves TLS and plaintext side by side, and a daemon started from the
+	// same environment must keep the plaintext port.
+	fs.StringVar(&e.chTLSAddress, "clickhouse-tls", envOr("CLICKHOUSE_TLS_ADDRESS", "localhost:9440"), "ClickHouse native TLS address")
+	fs.StringVar(&e.chTLSCA, "clickhouse-tls-ca", envOr("CLICKHOUSE_TLS_CA_FILE", ".testenv/tls/ca.crt"), "CA that issued ClickHouse's TLS certificate")
 	fs.StringVar(&e.grafanaURL, "grafana", envOr("GRAFANA_URL", "http://localhost:3000"), "Grafana base URL")
 	fs.StringVar(&e.grafanaUser, "grafana-user", envOr("GRAFANA_ADMIN_USER", "admin"), "Grafana admin user")
 	fs.StringVar(&e.grafanaPass, "grafana-password", envOr("GRAFANA_ADMIN_PASSWORD", "admin"), "Grafana admin password")

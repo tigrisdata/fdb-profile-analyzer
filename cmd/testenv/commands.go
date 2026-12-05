@@ -9,6 +9,7 @@ import (
 	"github.com/apple/foundationdb/bindings/go/src/fdb"
 
 	"github.com/pboros/fdb-profile-analyzer/internal/fdbconfig"
+	"github.com/pboros/fdb-profile-analyzer/internal/testcert"
 )
 
 // result accumulates pass/fail lines so every check runs even when an earlier
@@ -22,6 +23,27 @@ func (r *result) pass(format string, args ...any) {
 func (r *result) fail(format string, args ...any) {
 	fmt.Printf("    FAIL  "+format+"\n", args...)
 	r.failures++
+}
+
+// runCerts issues the certificate ClickHouse serves on its TLS port, before
+// the container starts: ClickHouse reads it at startup from a bind mount of
+// the directory.
+func runCerts(_ context.Context, args []string) error {
+	fs := flag.NewFlagSet("certs", flag.ExitOnError)
+	dir := fs.String("dir", ".testenv/tls", "directory for the CA, server certificate and key")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	created, err := testcert.Ensure(*dir, testcert.Hosts)
+	if err != nil {
+		return err
+	}
+	if created {
+		fmt.Printf("    issued a TLS certificate for %v in %s\n", testcert.Hosts, *dir)
+	} else {
+		fmt.Printf("    keeping the TLS certificate already in %s\n", *dir)
+	}
+	return nil
 }
 
 // runWait blocks until every service is usable, or the deadline passes.
@@ -142,6 +164,14 @@ func runVerify(ctx context.Context, args []string) error {
 				r.pass("table %s.%s (%d rows)", e.chDatabase, table, n)
 			}
 		}
+	}
+
+	fmt.Println("==> ClickHouse over TLS")
+	if tlsConn, err := openClickHouseTLS(ctx, &e); err != nil {
+		r.fail("connecting to %s with CA %s: %v", e.chTLSAddress, e.chTLSCA, err)
+	} else {
+		tlsConn.Close()
+		r.pass("connected as %q to %s, certificate verified against %s", e.chUser, e.chTLSAddress, e.chTLSCA)
 	}
 
 	fmt.Println("==> Grafana")

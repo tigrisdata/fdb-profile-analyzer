@@ -10,7 +10,9 @@
 #
 # Configuration is env-first (FDB_CLUSTER_FILE_CONTENTS, FDB_CLUSTER_NAME,
 # CLICKHOUSE_*, INGESTER_ID); mount a config.yaml and pass `-config` for the
-# rest, exactly as the test bed's ingester service does.
+# rest, exactly as the test bed's ingester service does. For TLS to
+# ClickHouse, CLICKHOUSE_SECURE=true, and mount a private CA's bundle and
+# point CLICKHOUSE_CA_FILE at it when the system's roots do not cover it.
 ARG GO_VERSION=1.27.1
 ARG FDB_VERSION=7.3.79
 
@@ -52,6 +54,10 @@ LABEL org.opencontainers.image.title="fdb-profile-analyzer" \
 
 COPY --from=build /usr/lib/libfdb_c.so /usr/lib/
 COPY --from=build /out/fdbprof /usr/local/bin/
+# The system's trusted roots, which verify ClickHouse's certificate when
+# clickhouse.secure is on without a clickhouse.ca_file. bookworm-slim ships
+# none, and the build stage's Debian bundle is the same one apt would install.
+COPY --from=build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/
 
 # The daemon needs no privileges: it reads FoundationDB, writes ClickHouse,
 # and materialises FDB_CLUSTER_FILE_CONTENTS under TMPDIR.

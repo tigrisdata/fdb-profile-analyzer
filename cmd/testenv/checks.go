@@ -91,6 +91,20 @@ func openClickHouse(ctx context.Context, e *endpoints) (driver.Conn, error) {
 	})
 }
 
+// openClickHouseTLS is openClickHouse over the TLS port, verified against
+// the test bed's own CA.
+func openClickHouseTLS(ctx context.Context, e *endpoints) (driver.Conn, error) {
+	return sink.Open(ctx, config.ClickHouse{
+		Address:     e.chTLSAddress,
+		Database:    e.chDatabase,
+		Username:    e.chUser,
+		Password:    e.chPassword,
+		Secure:      true,
+		CAFile:      e.chTLSCA,
+		DialTimeout: 5 * time.Second,
+	})
+}
+
 // grafanaHealth asks Grafana to health-check its ClickHouse data source. This
 // exercises the Grafana -> ClickHouse hop rather than merely proving both
 // containers are up.

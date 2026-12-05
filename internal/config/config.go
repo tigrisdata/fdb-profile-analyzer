@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strconv"
 	"time"
 
 	"gopkg.in/yaml.v3"
@@ -68,6 +69,18 @@ type ClickHouse struct {
 	Database string `yaml:"database"`
 	Username string `yaml:"username"`
 	Password string `yaml:"password"`
+
+	// Secure speaks TLS to the native protocol — ClickHouse's tcp_port_secure,
+	// 9440 by default, which Address must then point at. The server's
+	// certificate is always verified, against the host name in Address; there
+	// is deliberately no switch to skip that, since an unverified connection
+	// hands the password to whoever answers. Only the server authenticates
+	// with a certificate: the client still logs in with Username and Password.
+	Secure bool `yaml:"secure"`
+	// CAFile is a PEM bundle of the certificate authorities to verify the
+	// server against, in place of the system's trusted roots — for a server
+	// whose certificate comes from a private CA. Empty means the system roots.
+	CAFile string `yaml:"ca_file"`
 
 	// FlushRows and FlushInterval decide when a buffered batch is written:
 	// whichever comes first.
@@ -165,7 +178,9 @@ func Load(path string) (Config, error) {
 		}
 	}
 
-	cfg.applyEnv()
+	if err := cfg.applyEnv(); err != nil {
+		return cfg, err
+	}
 	if err := cfg.Validate(); err != nil {
 		return cfg, err
 	}
@@ -174,9 +189,10 @@ func Load(path string) (Config, error) {
 
 // applyEnv applies the environment on top of the file. Environment wins:
 // FDB_CLUSTER_FILE, FDB_CLUSTER_FILE_CONTENTS, FDB_CLUSTER_NAME,
-// CLICKHOUSE_ADDRESS, CLICKHOUSE_PASSWORD and LOG_FORMAT, when set, override
-// whatever the file says.
-func (c *Config) applyEnv() {
+// CLICKHOUSE_ADDRESS, CLICKHOUSE_PASSWORD, CLICKHOUSE_SECURE,
+// CLICKHOUSE_CA_FILE and LOG_FORMAT, when set, override whatever the file
+// says.
+func (c *Config) applyEnv() error {
 	if v := os.Getenv("FDB_CLUSTER_FILE"); v != "" {
 		c.FDB.ClusterFile = v
 	}
@@ -192,9 +208,21 @@ func (c *Config) applyEnv() {
 	if v := os.Getenv("CLICKHOUSE_PASSWORD"); v != "" {
 		c.ClickHouse.Password = v
 	}
+	if v := os.Getenv("CLICKHOUSE_SECURE"); v != "" {
+		// A value that is not a boolean must not quietly mean "plaintext".
+		b, err := strconv.ParseBool(v)
+		if err != nil {
+			return fmt.Errorf("CLICKHOUSE_SECURE must be true or false, got %q", v)
+		}
+		c.ClickHouse.Secure = b
+	}
+	if v := os.Getenv("CLICKHOUSE_CA_FILE"); v != "" {
+		c.ClickHouse.CAFile = v
+	}
 	if v := os.Getenv("LOG_FORMAT"); v != "" {
 		c.Logging.Format = v
 	}
+	return nil
 }
 
 // Validate checks the configuration is usable.
@@ -221,6 +249,11 @@ func (c *Config) Validate() error {
 	}
 	if c.ClickHouse.Database == "" {
 		errs = append(errs, errors.New("clickhouse.database is required"))
+	}
+	if c.ClickHouse.CAFile != "" && !c.ClickHouse.Secure {
+		// Naming a CA says TLS was meant; connecting in plaintext anyway
+		// would send the password in the clear while looking configured.
+		errs = append(errs, errors.New("clickhouse.ca_file is set but clickhouse.secure is off — turn secure on, or drop ca_file"))
 	}
 	if c.ClickHouse.FlushRows <= 0 {
 		errs = append(errs, errors.New("clickhouse.flush_rows must be positive"))
