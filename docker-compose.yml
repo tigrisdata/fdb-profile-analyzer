@@ -2,7 +2,7 @@
 #
 # Three single-process services:
 #   fdb         one-node FoundationDB, reachable from the host on 127.0.0.1:4500
-#   clickhouse  profile storage
+#   clickhouse  profile storage; native protocol on 9000, and over TLS on 9440
 #   grafana     query-analytics UI, pre-wired to ClickHouse
 #
 # Bring it up with `make testenv_up` rather than `docker compose up` directly:
@@ -45,6 +45,7 @@ services:
     ports:
       - "${CLICKHOUSE_HTTP_PORT}:8123"
       - "${CLICKHOUSE_NATIVE_PORT}:9000"
+      - "${CLICKHOUSE_TLS_PORT}:9440"
     environment:
       CLICKHOUSE_DB: ${CLICKHOUSE_DB}
       CLICKHOUSE_USER: ${CLICKHOUSE_USER}
@@ -62,6 +63,10 @@ services:
       # shard here; docker-compose.sharded.yml swaps this same target for the
       # two-shard variant.
       - ./deploy/testenv/clickhouse/config/cluster-single.xml:/etc/clickhouse-server/config.d/cluster.xml:ro
+      # TLS on 9440, serving the certificate `make testenv_up` issues into
+      # .testenv/tls before this container starts.
+      - ./deploy/testenv/clickhouse/config/tls.xml:/etc/clickhouse-server/config.d/tls.xml:ro
+      - ./.testenv/tls:/etc/clickhouse-server/tls:ro
     healthcheck:
       test: ["CMD", "clickhouse-client", "--host", "127.0.0.1", "--user", "${CLICKHOUSE_USER}", "--password", "${CLICKHOUSE_PASSWORD}", "--query", "SELECT 1"]
       interval: 5s

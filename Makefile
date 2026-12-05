@@ -54,12 +54,16 @@ TESTENV      := go run ./cmd/testenv
 SCHEMA_DIR   := schema
 CLUSTER_DIR  := .testenv
 CLUSTER_FILE := $(CLUSTER_DIR)/fdb.cluster
+# ClickHouse's TLS certificate, and the CA that issued it. Lives and dies with
+# the test bed, like the cluster file.
+TLS_DIR      := $(CLUSTER_DIR)/tls
 
 FDB_VERSION            ?= 7.3.79
 FDB_PORT               ?= 4500
 FDB_CLUSTER_NAME       ?= test
 CLICKHOUSE_HTTP_PORT   ?= 8123
 CLICKHOUSE_NATIVE_PORT ?= 9000
+CLICKHOUSE_TLS_PORT    ?= 9440
 CLICKHOUSE2_NATIVE_PORT ?= 9001
 CLICKHOUSE_DB          ?= fdb_profiles
 CLICKHOUSE_USER        ?= fdb
@@ -101,6 +105,10 @@ help: ## Show this help
 # --- lifecycle --------------------------------------------------------------
 
 testenv_up: ## Bring up FoundationDB + ClickHouse + Grafana and make them ready
+	@# Before the containers: ClickHouse reads its certificate at startup, and
+	@# a bind mount of a missing directory would be created root-owned.
+	@echo "==> Issuing the TLS certificate ClickHouse serves on :$(CLICKHOUSE_TLS_PORT)"
+	@$(TESTENV) certs -dir $(TLS_DIR)
 	@echo "==> Starting containers"
 	$(COMPOSE) up -d
 	@$(MAKE) --no-print-directory cluster_file
@@ -116,6 +124,7 @@ testenv_up: ## Bring up FoundationDB + ClickHouse + Grafana and make them ready
 	@echo "Test environment ready."
 	@echo "  FoundationDB  127.0.0.1:$(FDB_PORT)   cluster file: $(CLUSTER_FILE)"
 	@echo "  ClickHouse    http://localhost:$(CLICKHOUSE_HTTP_PORT)   native :$(CLICKHOUSE_NATIVE_PORT)   db=$(CLICKHOUSE_DB) user=$(CLICKHOUSE_USER)"
+	@echo "                native over TLS :$(CLICKHOUSE_TLS_PORT)   CA: $(TLS_DIR)/ca.crt"
 	@echo "  Grafana       http://localhost:$(GRAFANA_PORT)   (anonymous admin; login $(GRAFANA_ADMIN_USER)/$(GRAFANA_ADMIN_PASSWORD))"
 	@echo ""
 	@echo "  export FDB_CLUSTER_FILE=$(CURDIR)/$(CLUSTER_FILE)"
@@ -238,12 +247,16 @@ demo: ## Bring everything up, generate load, ingest it, and leave it running for
 	@echo "Containers are still running. Tear down with: make testenv_down"
 
 # The env var block every test invocation needs. CLICKHOUSE2_ADDRESS is set
-# only under SHARDED=1: its presence is what arms the topology test.
+# only under SHARDED=1: its presence is what arms the topology test. The TLS
+# pair is deliberately not the daemon's CLICKHOUSE_SECURE / CLICKHOUSE_CA_FILE:
+# the lap test runs the daemon with this environment, on the plaintext port.
 ifeq ($(SHARDED),1)
 ITEST_ENV = FDB_CLUSTER_FILE=$(CURDIR)/$(CLUSTER_FILE) \
 	FDB_CLUSTER_NAME=$(FDB_CLUSTER_NAME) \
 	CLICKHOUSE_ADDRESS=localhost:$(CLICKHOUSE_NATIVE_PORT) \
 	CLICKHOUSE2_ADDRESS=localhost:$(CLICKHOUSE2_NATIVE_PORT) \
+	CLICKHOUSE_TLS_ADDRESS=localhost:$(CLICKHOUSE_TLS_PORT) \
+	CLICKHOUSE_TLS_CA_FILE=$(CURDIR)/$(TLS_DIR)/ca.crt \
 	CLICKHOUSE_DB=$(CLICKHOUSE_DB) \
 	CLICKHOUSE_USER=$(CLICKHOUSE_USER) \
 	CLICKHOUSE_PASSWORD=$(CLICKHOUSE_PASSWORD)
@@ -252,6 +265,8 @@ else
 ITEST_ENV = FDB_CLUSTER_FILE=$(CURDIR)/$(CLUSTER_FILE) \
 	FDB_CLUSTER_NAME=$(FDB_CLUSTER_NAME) \
 	CLICKHOUSE_ADDRESS=localhost:$(CLICKHOUSE_NATIVE_PORT) \
+	CLICKHOUSE_TLS_ADDRESS=localhost:$(CLICKHOUSE_TLS_PORT) \
+	CLICKHOUSE_TLS_CA_FILE=$(CURDIR)/$(TLS_DIR)/ca.crt \
 	CLICKHOUSE_DB=$(CLICKHOUSE_DB) \
 	CLICKHOUSE_USER=$(CLICKHOUSE_USER) \
 	CLICKHOUSE_PASSWORD=$(CLICKHOUSE_PASSWORD)

@@ -4,7 +4,8 @@
 # what it changes (an empty file is valid and means "all defaults").
 #
 # Environment variables take precedence over this file when set:
-# FDB_CLUSTER_FILE, CLICKHOUSE_ADDRESS, CLICKHOUSE_PASSWORD, LOG_FORMAT.
+# FDB_CLUSTER_FILE, CLICKHOUSE_ADDRESS, CLICKHOUSE_PASSWORD, CLICKHOUSE_SECURE,
+# CLICKHOUSE_CA_FILE, LOG_FORMAT.
 
 fdb:
   # Empty means "use FDB_CLUSTER_FILE, or the system default location".
@@ -31,6 +32,15 @@ clickhouse:
   database: fdb_profiles
   username: fdb
   password: fdb
+  # TLS for the native protocol. Turn it on and point address at ClickHouse's
+  # TLS port (tcp_port_secure, 9440 by default). The server's certificate is
+  # always verified against the host name in address; the client still logs in
+  # with username and password, without a client certificate.
+  secure: false
+  # PEM bundle of the CA(s) that issued the server's certificate, trusted
+  # instead of the system's roots — for a certificate from a private CA.
+  # Empty means the system's roots. Only valid with secure: true.
+  ca_file: ""
   # A batch is written when either threshold is reached.
   flush_rows: 5000
   flush_interval: 5s

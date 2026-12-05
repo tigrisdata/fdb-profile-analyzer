@@ -1,0 +1,16 @@
+<!-- TLS for the native protocol on 9440, next to the plaintext 9000 the rest
+     of the test bed uses. The certificate is the test bed's own, issued by
+     `make testenv_up` (`testenv certs`) into .testenv/tls before ClickHouse
+     starts, and mounted at /etc/clickhouse-server/tls. Only the server
+     presents a certificate: the image's default openSSL settings leave
+     verificationMode at none, so clients still log in with a username and
+     password. -->
+<clickhouse>
+    <tcp_port_secure>9440</tcp_port_secure>
+    <openSSL>
+        <server>
+            <certificateFile>/etc/clickhouse-server/tls/server.crt</certificateFile>
+            <privateKeyFile>/etc/clickhouse-server/tls/server.key</privateKeyFile>
+        </server>
+    </openSSL>
+</clickhouse>

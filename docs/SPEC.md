@@ -465,14 +465,14 @@ Table shapes are documented column by column in [SCHEMA.md](SCHEMA.md).
 | `internal/tail` — cursor tailer, chunk reassembly | done |
 | `internal/prefix` — prefix classification | done, unit tested |
 | `internal/config` — YAML configuration | done |
-| `internal/sink` — ClickHouse writer | done |
+| `internal/sink` — ClickHouse writer | done, incl. TLS (server certificate verified, password login) |
 | `cmd/fdbprof` — the daemon | done |
 | `cmd/loadgen`, `cmd/profdump`, `cmd/testenv` | done |
 | `internal/fdbconfig` — global-config reader (sample rate, size limit) | done |
 | Ring-buffer lap detection (tailer sensor → daemon WARN → dashboard annotation) | done |
 | ClickHouse schema | done, incl. `profiling_config`, TTL retention, column codecs and the sharded/unsharded Distributed layer |
 | Grafana dashboard | done, incl. drill-down, recent operations, profiling-config charts and the Conflicts row |
-| Integration test suite | done, 16 tests plus the gated lap test, runnable against both ClickHouse topologies |
+| Integration test suite | done, 17 tests plus the gated lap test, runnable against both ClickHouse topologies |
 | Continuous load container (`make load_start`) | done |
 | Schema documentation ([SCHEMA.md](SCHEMA.md)) | done |
 

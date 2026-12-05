@@ -139,8 +139,15 @@ prefixes:                          # your keyspace map; the dashboard groups by 
 - **Prefixes** are the dashboard's main grouping. When prefixes overlap, the longest
   match wins. A key that matches no prefix is labelled with its first 16 bytes plus
   `(unknown)`, which points at the next prefix worth adding.
+- **TLS to ClickHouse.** Set `clickhouse.secure: true` and point `clickhouse.address` at
+  ClickHouse's TLS port (`tcp_port_secure`, usually 9440). `fdbprof` checks the server's
+  certificate against the host name in the address, using the system's trusted roots, or
+  only the CAs in `clickhouse.ca_file` (a PEM file) when a private CA issued the
+  certificate. Login is still by username and password. Client certificates (mTLS) are
+  not supported.
 - **Environment variables override the file:** `FDB_CLUSTER_NAME`, `CLICKHOUSE_ADDRESS`,
-  `CLICKHOUSE_PASSWORD`, `LOG_FORMAT` (`json` or `text`) and `INGESTER_ID`.
+  `CLICKHOUSE_PASSWORD`, `CLICKHOUSE_SECURE` (`true` or `false`), `CLICKHOUSE_CA_FILE`,
+  `LOG_FORMAT` (`json` or `text`) and `INGESTER_ID`.
 - **Two settings worth knowing:**
   - `fdb.max_poll_bytes` caps how much `fdbprof` reads from the cluster per poll
     (32MB by default).
@@ -153,8 +160,8 @@ prefixes:                          # your keyspace map; the dashboard groups by 
 
 1. Install the ClickHouse plugin with `grafana cli plugins install grafana-clickhouse-datasource`,
    or with `GF_INSTALL_PLUGINS=grafana-clickhouse-datasource` in Docker.
-2. Add a ClickHouse data source that uses the native protocol (port 9000). A read-only
-   user is enough.
+2. Add a ClickHouse data source that uses the native protocol: port 9000, or port 9440
+   with *Secure Connection* turned on for TLS. A read-only user is enough.
 3. Import [fdb-profiles.json](deploy/testenv/grafana/dashboards/fdb-profiles.json) under
    *Dashboards → New → Import*, or put it in a file-provisioned dashboards folder.
 
@@ -262,6 +269,8 @@ make load_logs     # follow both
 
 Then open <http://localhost:3000/d/fdb-profile-analyzer>, where you are logged in as
 admin automatically; the test bed's cluster is named `test`. Host-side tools use
-`.testenv/fdb.cluster`. `make load_stop` stops the load, and `make testenv_down`
+`.testenv/fdb.cluster`. ClickHouse also serves the native protocol over TLS on port 9440,
+with a certificate from a CA the test bed creates in `.testenv/tls/ca.crt`, for trying
+`clickhouse.secure`. `make load_stop` stops the load, and `make testenv_down`
 removes everything, including data. `make integration_test` runs the full suite on a
 fresh bed and records results in `test-results/`. `make` lists every target.

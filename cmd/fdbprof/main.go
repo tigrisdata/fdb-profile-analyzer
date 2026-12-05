@@ -105,7 +105,8 @@ func run(log *slog.Logger, cfg config.Config, configPath, ingesterID string, onc
 		return err
 	}
 	defer writer.Close()
-	log.Info("connected to clickhouse", "address", cfg.ClickHouse.Address, "database", cfg.ClickHouse.Database)
+	log.Info("connected to clickhouse", "address", cfg.ClickHouse.Address, "database", cfg.ClickHouse.Database,
+		"tls", cfg.ClickHouse.Secure)
 
 	fdb.MustAPIVersion(cfg.FDB.APIVersion)
 	db, err := fdb.OpenDatabase(cfg.FDB.ClusterFile)

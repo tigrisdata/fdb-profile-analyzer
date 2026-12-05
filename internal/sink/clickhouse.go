@@ -3,12 +3,16 @@ package sink
 
 import (
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"database/sql"
 	"encoding/binary"
 	"encoding/hex"
 	"errors"
 	"fmt"
 	"math"
+	"net"
+	"os"
 	"strings"
 	"time"
 
@@ -25,6 +29,10 @@ import (
 // the test-bed tooling and the integration harness dial the same way the
 // daemon does, instead of each restating the options.
 func Open(ctx context.Context, cfg config.ClickHouse) (driver.Conn, error) {
+	tlsCfg, err := tlsConfig(cfg)
+	if err != nil {
+		return nil, err
+	}
 	conn, err := clickhouse.Open(&clickhouse.Options{
 		Addr: []string{cfg.Address},
 		Auth: clickhouse.Auth{
@@ -32,6 +40,8 @@ func Open(ctx context.Context, cfg config.ClickHouse) (driver.Conn, error) {
 			Username: cfg.Username,
 			Password: cfg.Password,
 		},
+		// nil means plaintext.
+		TLS:         tlsCfg,
 		DialTimeout: cfg.DialTimeout,
 		Compression: &clickhouse.Compression{Method: clickhouse.CompressionLZ4},
 		Settings: clickhouse.Settings{
@@ -51,9 +61,49 @@ func Open(ctx context.Context, cfg config.ClickHouse) (driver.Conn, error) {
 	}
 	if err := conn.Ping(ctx); err != nil {
 		conn.Close()
-		return nil, fmt.Errorf("pinging clickhouse at %s: %w", cfg.Address, err)
+		return nil, fmt.Errorf("pinging clickhouse at %s: %w%s", cfg.Address, err, portHint(cfg))
 	}
 	return conn, nil
+}
+
+// tlsConfig is the TLS setup cfg asks for, or nil for plaintext. The driver
+// dials through tls.DialWithDialer, which takes the server name to verify
+// from the host part of the address, so only the trusted roots are set here.
+func tlsConfig(cfg config.ClickHouse) (*tls.Config, error) {
+	if !cfg.Secure {
+		return nil, nil
+	}
+	tc := &tls.Config{}
+	if cfg.CAFile == "" {
+		return tc, nil // nil RootCAs: the system's trusted roots
+	}
+	pem, err := os.ReadFile(cfg.CAFile)
+	if err != nil {
+		return nil, fmt.Errorf("reading clickhouse.ca_file: %w", err)
+	}
+	pool := x509.NewCertPool()
+	if !pool.AppendCertsFromPEM(pem) {
+		return nil, fmt.Errorf("clickhouse.ca_file %s holds no PEM certificates", cfg.CAFile)
+	}
+	tc.RootCAs = pool
+	return tc, nil
+}
+
+// portHint names the likeliest cause when the address is ClickHouse's
+// well-known port for the other mode. Each mistake otherwise surfaces as an
+// error about the wire protocol rather than about the configuration — a
+// plaintext hello sent to the TLS port, for one, is just dropped (EOF).
+func portHint(cfg config.ClickHouse) string {
+	_, port, err := net.SplitHostPort(cfg.Address)
+	switch {
+	case err != nil:
+		return ""
+	case !cfg.Secure && port == "9440":
+		return " (9440 is ClickHouse's TLS port: set clickhouse.secure: true)"
+	case cfg.Secure && port == "9000":
+		return " (9000 is ClickHouse's plaintext port: point clickhouse.address at the TLS port, 9440 by default)"
+	}
+	return ""
 }
 
 // Counts reports what a Write produced.
